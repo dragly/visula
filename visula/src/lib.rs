@@ -76,6 +76,7 @@ pub use winit;
 pub struct RunConfig {
     pub canvas_name: String,
     pub click_to_activate: bool,
+    pub app_id: Option<String>,
 }
 
 struct App<F, S> {
@@ -209,6 +210,7 @@ where
         RunConfig {
             canvas_name: "glcanvas".to_string(),
             click_to_activate: false,
+            app_id: None,
         },
         init,
     )
@@ -242,6 +244,18 @@ pub fn create_window_with_config(
 ) -> Result<Arc<Window>, error::Error> {
     let mut builder = winit::window::Window::default_attributes();
     builder = builder.with_title("Visula");
+
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    ))]
+    if let Some(app_id) = &config.app_id {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        builder = builder.with_name(app_id, app_id);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -291,6 +305,7 @@ pub fn create_window(event_loop: &ActiveEventLoop) -> Result<Arc<Window>, error:
         &RunConfig {
             canvas_name: "glcanvas".to_owned(),
             click_to_activate: false,
+            app_id: None,
         },
         event_loop,
     )
