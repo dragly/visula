@@ -29,7 +29,7 @@ impl RenderingControls {
     }
 
     pub fn gui(&mut self, application: &Application, ui: &mut egui::Ui) {
-        let config = &application.post_processor.config;
+        let config = &application.view.post_processor.config;
 
         ui.collapsing("Sky", |ui| {
             let current_mode = config.sky.mode;
@@ -104,53 +104,48 @@ impl RenderingControls {
 
     pub fn update(&mut self, application: &mut Application) {
         if !self.initialized {
-            self.outline_config = application.post_processor.config.outline.clone();
+            self.outline_config = application.view.post_processor.config.outline.clone();
             self.initialized = true;
         }
         if let Some(config) = self.sky_config_update.take() {
-            application.post_processor.config.sky = config;
+            application.view.post_processor.config.sky = config;
         }
         if let Some(tm) = self.tonemapping_update.take() {
-            application.post_processor.config.tonemapping = tm;
+            application.view.post_processor.config.tonemapping = tm;
         }
         if let Some(enable) = self.ssao_toggle_requested.take() {
             if enable {
-                application.post_processor.config.ssao = Some(self.ssao_config.clone());
-                application.post_processor.enable_ssao(
-                    &application.device,
-                    &application.queue,
-                    application.config.width,
-                    application.config.height,
-                    &application.camera,
-                    &application.depth_texture,
-                );
+                application.view.post_processor.config.ssao = Some(self.ssao_config.clone());
+                application
+                    .view
+                    .enable_ssao(&application.device, &application.queue);
             } else {
-                application.post_processor.config.ssao = None;
-                application.post_processor.disable_ssao(&application.device);
+                application.view.post_processor.config.ssao = None;
+                application
+                    .view
+                    .post_processor
+                    .disable_ssao(&application.device);
             }
         }
-        if application.post_processor.config.ssao.is_some() {
-            application.post_processor.config.ssao = Some(self.ssao_config.clone());
+        if application.view.post_processor.config.ssao.is_some() {
+            application.view.post_processor.config.ssao = Some(self.ssao_config.clone());
         }
         if let Some(enable) = self.bloom_toggle_requested.take() {
             if enable {
-                application.post_processor.config.bloom = Some(self.bloom_config.clone());
-                application.post_processor.enable_bloom(
-                    &application.device,
-                    application.config.width,
-                    application.config.height,
-                );
+                application.view.post_processor.config.bloom = Some(self.bloom_config.clone());
+                application.view.enable_bloom(&application.device);
             } else {
-                application.post_processor.config.bloom = None;
+                application.view.post_processor.config.bloom = None;
                 application
+                    .view
                     .post_processor
                     .disable_bloom(&application.device);
             }
         }
-        if application.post_processor.config.bloom.is_some() {
-            application.post_processor.config.bloom = Some(self.bloom_config.clone());
+        if application.view.post_processor.config.bloom.is_some() {
+            application.view.post_processor.config.bloom = Some(self.bloom_config.clone());
         }
-        application.post_processor.config.outline = self.outline_config.clone();
+        application.view.post_processor.config.outline = self.outline_config.clone();
     }
 }
 

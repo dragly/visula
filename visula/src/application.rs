@@ -1,11 +1,10 @@
 use crate::activation::{self, Activation};
-use crate::camera::Camera;
+use crate::camera::controller::CameraController;
 use crate::light::DirectionalLight;
 use crate::post_process::config::PostProcessConfig;
-use crate::post_process::PostProcessor;
 use crate::rendering_descriptor::RenderingDescriptor;
-use crate::simulation::{PrepareData, ShadowRenderData, TransparencyRenderData};
-use crate::{camera::controller::CameraController, simulation::RenderData};
+use crate::simulation::{PrepareData, RenderData, ShadowRenderData};
+use crate::view::{Scene, View, ViewDescriptor};
 use crate::{CameraControllerResponse, Simulation};
 use chrono::{DateTime, Utc};
 use egui::{Context, ViewportId};
@@ -35,15 +34,11 @@ pub struct Application {
     pub surface: wgpu::Surface<'static>,
     pub window: Arc<Window>,
     pub camera_controller: CameraController,
-    pub depth_texture: wgpu::TextureView,
-    pub multisampled_framebuffer: wgpu::TextureView,
     pub egui_renderer: EguiRenderer,
     pub egui_ctx: egui::Context,
-    pub camera: Camera,
+    pub view: View,
     pub light: DirectionalLight,
-    pub post_processor: PostProcessor,
     pub start_time: DateTime<Utc>,
-    pub sample_count: u32,
     pending_screenshot: Option<PathBuf>,
     surface_supports_copy_src: bool,
     activation: Option<Activation>,
@@ -188,44 +183,20 @@ impl Application {
         let sample_count = 1;
         #[cfg(not(target_arch = "wasm32"))]
         let sample_count = 4;
-        let depth_texture_in = device.create_texture(&wgpu::TextureDescriptor {
-            size: wgpu::Extent3d {
-                width: config.width,
-                height: config.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            label: None,
-            view_formats: &[],
-        });
-        let depth_texture = depth_texture_in.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let multisampled_framebuffer = Self::create_multisampled_framebuffer(
-            &device,
-            config.width,
-            config.height,
-            sample_count,
-        );
-
         let start_time = Utc::now();
 
-        let camera = Camera::new(&device);
-        let light = DirectionalLight::new(&device);
-        let post_processor = PostProcessor::new(
+        let view = View::new(
             &device,
             &queue,
-            config.width,
-            config.height,
-            config.format,
-            &camera,
-            &depth_texture,
-            sample_count,
-            PostProcessConfig::default(),
+            ViewDescriptor {
+                width: config.width,
+                height: config.height,
+                output_format: config.format,
+                sample_count,
+                post_process: PostProcessConfig::default(),
+            },
         );
+        let light = DirectionalLight::new(&device);
 
         let egui_ctx = create_egui_context();
         let egui_renderer = EguiRenderer::new(&device, config.format, &window);
@@ -237,15 +208,11 @@ impl Application {
             camera_controller,
             surface,
             window,
-            depth_texture,
-            multisampled_framebuffer,
-            camera,
+            view,
             light,
-            post_processor,
             egui_renderer,
             egui_ctx,
             start_time,
-            sample_count,
             pending_screenshot: None,
             surface_supports_copy_src,
             activation: None,
@@ -269,33 +236,6 @@ impl Application {
     /// Whether [`Application::request_screenshot`] will succeed for this application.
     pub fn supports_screenshot(&self) -> bool {
         self.surface_supports_copy_src
-    }
-
-    fn create_multisampled_framebuffer(
-        device: &wgpu::Device,
-        width: u32,
-        height: u32,
-        sample_count: u32,
-    ) -> wgpu::TextureView {
-        let multisampled_texture_extent = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let multisampled_frame_descriptor = &wgpu::TextureDescriptor {
-            size: multisampled_texture_extent,
-            mip_level_count: 1,
-            sample_count,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            label: None,
-            view_formats: &[],
-        };
-
-        device
-            .create_texture(multisampled_frame_descriptor)
-            .create_view(&wgpu::TextureViewDescriptor::default())
     }
 
     pub fn window_event(&mut self, window_id: WindowId, event: &WindowEvent) -> bool {
@@ -386,37 +326,10 @@ impl Application {
         if size.width == self.config.width && size.height == self.config.height {
             return;
         }
-        let depth_texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            size: wgpu::Extent3d {
-                width: size.width,
-                height: size.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: self.sample_count,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            label: None,
-            view_formats: &[],
-        });
-        self.depth_texture = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.config.width = size.width;
         self.config.height = size.height;
-        self.multisampled_framebuffer = Self::create_multisampled_framebuffer(
-            &self.device,
-            size.width,
-            size.height,
-            self.sample_count,
-        );
         self.surface.configure(&self.device, &self.config);
-        self.post_processor.resize(
-            &self.device,
-            size.width,
-            size.height,
-            &self.depth_texture,
-            &self.camera,
-        );
+        self.view.resize(&self.device, size.width, size.height);
     }
 
     pub fn update(&mut self) {
@@ -424,7 +337,7 @@ impl Application {
         let camera_uniforms = self
             .camera_controller
             .uniforms(self.config.width as f32, self.config.height as f32);
-        self.camera.update(&camera_uniforms, &self.queue);
+        self.view.camera.update(&camera_uniforms, &self.queue);
         self.light.update(&self.queue);
     }
 
@@ -453,110 +366,23 @@ impl Application {
     }
 
     pub fn render(&mut self, simulation: &mut impl Simulation) {
-        let frame = match self.next_frame() {
-            Ok(frame) => frame,
+        let surface_texture = match self.next_frame() {
+            Ok(surface_texture) => surface_texture,
             Err(e) => {
                 log::error!("Failed to acquire frame: {e}");
                 return;
             }
         };
-        let mut encoder = self.encoder();
-        let mut transparent_encoder = self.encoder();
+        let output = surface_texture
+            .texture
+            .create_view(&TextureViewDescriptor::default());
 
-        let view = frame.texture.create_view(&TextureViewDescriptor::default());
-
-        simulation.prepare(&mut PrepareData {
-            encoder: &mut encoder,
-            camera: &self.camera,
-            light: &self.light,
-        });
-
-        let shadow_pass = encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("shadow"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.light.shadow_texture_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                occlusion_query_set: None,
-                timestamp_writes: None,
-                multiview_mask: None,
-            })
-            .forget_lifetime();
-        simulation.render_shadow(&mut ShadowRenderData {
-            pass: shadow_pass,
-            light: &self.light,
-        });
-
-        let msaa = self.sample_count > 1;
-        let post_processor = &self.post_processor;
-        let mut scene_pass = encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene"),
-                color_attachments: &[
-                    Some(scene_color_attachment(
-                        msaa.then_some(&self.multisampled_framebuffer),
-                        &post_processor.hdr_view,
-                        true,
-                        simulation.clear_color(),
-                    )),
-                    Some(scene_color_attachment(
-                        msaa.then_some(&post_processor.normal_msaa_view),
-                        &post_processor.normal_resolve_view,
-                        post_processor.reads_normals(),
-                        Color::TRANSPARENT,
-                    )),
-                ],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_texture,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                occlusion_query_set: None,
-                timestamp_writes: None,
-                multiview_mask: None,
-            })
-            .forget_lifetime();
-
-        self.post_processor
-            .render_sky(&mut scene_pass, &self.queue, &self.camera);
-
-        let transparency_used = {
-            let mut render_data = RenderData {
-                pass: scene_pass,
-                camera: &self.camera,
-                light: &self.light,
-                transparency: TransparencyRenderData::new(
-                    &mut transparent_encoder,
-                    &self.post_processor.transparency,
-                    &self.depth_texture,
-                ),
-            };
-            simulation.render(&mut render_data);
-            render_data.transparency.used()
-        };
-
-        let scene = encoder.finish();
-        let mut encoder = transparent_encoder;
-
-        self.post_processor.render_ssao(&mut encoder, &self.queue);
-
-        self.post_processor
-            .render_outline(&mut encoder, &self.queue);
-
-        if transparency_used {
-            self.post_processor.render_transparency(&mut encoder);
-        }
-
-        self.post_processor.render_bloom(&mut encoder, &self.queue);
+        let mut frame = self.view.render_scene(
+            &self.device,
+            &self.queue,
+            &self.light,
+            &mut SimulationScene(simulation),
+        );
 
         let raw_input = self.egui_renderer.state.take_egui_input(&self.window);
         let active = self.activation.as_ref().map(|activation| activation.active);
@@ -595,15 +421,16 @@ impl Application {
         self.egui_renderer.renderer.update_buffers(
             &self.device,
             &self.queue,
-            &mut encoder,
+            &mut frame.encoder,
             &tris,
             &screen_descriptor,
         );
-        let mut output_pass = encoder
+        let mut output_pass = frame
+            .encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tonemap and egui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &output,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
@@ -617,8 +444,7 @@ impl Application {
                 multiview_mask: None,
             })
             .forget_lifetime();
-        self.post_processor
-            .render_tonemap(&mut output_pass, &self.queue);
+        self.view.render_tonemap(&mut output_pass, &self.queue);
         self.egui_renderer
             .renderer
             .render(&mut output_pass, &tris, &screen_descriptor);
@@ -628,10 +454,10 @@ impl Application {
         }
 
         let screenshot_in_flight =
-            self.encode_screenshot_copy_if_pending(&mut encoder, &frame.texture);
+            self.encode_screenshot_copy_if_pending(&mut frame.encoder, &surface_texture.texture);
 
-        self.queue.submit([scene, encoder.finish()]);
-        frame.present();
+        self.queue.submit(frame.finish());
+        surface_texture.present();
 
         if let Some(pending) = screenshot_in_flight {
             pending.write(&self.device);
@@ -694,13 +520,7 @@ impl Application {
     }
 
     pub fn rendering_descriptor(&self) -> RenderingDescriptor<'_> {
-        RenderingDescriptor {
-            device: &self.device,
-            format: wgpu::TextureFormat::Rgba16Float,
-            camera: &self.camera,
-            light: &self.light,
-            sample_count: self.sample_count,
-        }
+        self.view.rendering_descriptor(&self.device, &self.light)
     }
 
     pub fn instances<T>(&self, data: &[T]) -> T::Type
@@ -711,24 +531,23 @@ impl Application {
     }
 }
 
-fn scene_color_attachment<'a>(
-    multisampled: Option<&'a wgpu::TextureView>,
-    resolved: &'a wgpu::TextureView,
-    keep: bool,
-    clear: Color,
-) -> wgpu::RenderPassColorAttachment<'a> {
-    wgpu::RenderPassColorAttachment {
-        view: multisampled.unwrap_or(resolved),
-        resolve_target: (multisampled.is_some() && keep).then_some(resolved),
-        depth_slice: None,
-        ops: wgpu::Operations {
-            load: wgpu::LoadOp::Clear(clear),
-            store: if keep && multisampled.is_none() {
-                wgpu::StoreOp::Store
-            } else {
-                wgpu::StoreOp::Discard
-            },
-        },
+struct SimulationScene<'a, S>(&'a mut S);
+
+impl<S: Simulation> Scene for SimulationScene<'_, S> {
+    fn prepare(&mut self, data: &mut PrepareData) {
+        self.0.prepare(data);
+    }
+
+    fn render(&mut self, data: &mut RenderData) {
+        self.0.render(data);
+    }
+
+    fn render_shadow(&mut self, data: &mut ShadowRenderData) {
+        self.0.render_shadow(data);
+    }
+
+    fn clear_color(&self) -> wgpu::Color {
+        self.0.clear_color()
     }
 }
 

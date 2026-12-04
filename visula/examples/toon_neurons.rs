@@ -631,15 +631,14 @@ impl ToonNeurons {
         .unwrap();
         dish_rim.set_mesh_data(device, &rim_verts, &rim_indices);
 
-        app.post_processor.config.bloom = Some(visula::post_process::config::BloomConfig {
+        app.view.post_processor.config.bloom = Some(visula::post_process::config::BloomConfig {
             threshold: 0.8,
             intensity: 0.5,
             mip_levels: 5,
         });
-        app.post_processor
-            .enable_bloom(&app.device, app.config.width, app.config.height);
+        app.view.enable_bloom(&app.device);
 
-        app.post_processor.config.outline = visula::post_process::config::OutlineConfig {
+        app.view.post_processor.config.outline = visula::post_process::config::OutlineConfig {
             enabled: true,
             color: [0.0, 0.0, 0.0],
             thickness: 6.0,
