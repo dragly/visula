@@ -54,6 +54,11 @@ pub struct DirectionalLight {
 
 impl DirectionalLight {
     pub fn new(device: &wgpu::Device) -> Self {
+        Self::with_shadow_map_size(device, SHADOW_MAP_SIZE)
+    }
+
+    /// A light whose shadow map is `size` texels on each side, for views smaller than the window.
+    pub fn with_shadow_map_size(device: &wgpu::Device, size: u32) -> Self {
         let direction = Vec3::new(-1.0, -1.0, -1.0).normalize();
         let color = Vec3::ONE;
         let intensity = 1.0;
@@ -93,8 +98,8 @@ impl DirectionalLight {
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow map"),
             size: wgpu::Extent3d {
-                width: SHADOW_MAP_SIZE,
-                height: SHADOW_MAP_SIZE,
+                width: size,
+                height: size,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -202,5 +207,20 @@ impl DirectionalLight {
             light_view_proj,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[uniforms]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_light_can_have_a_smaller_shadow_map() {
+        let (device, _queue) = wgpu::Device::noop(&wgpu::DeviceDescriptor::default());
+        let light = DirectionalLight::with_shadow_map_size(&device, 512);
+        assert_eq!(light.shadow_texture.size().width, 512);
+        assert_eq!(light.shadow_texture.size().height, 512);
+        let default = DirectionalLight::new(&device);
+        assert_eq!(default.shadow_texture.size().width, SHADOW_MAP_SIZE);
     }
 }
