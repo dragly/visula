@@ -18,16 +18,47 @@ pub struct RenderData<'a> {
     pub pass: wgpu::RenderPass<'static>,
     pub camera: &'a Camera,
     pub light: &'a DirectionalLight,
-    pub(crate) transparency: TransparencyRenderData<'a>,
+    transparency: TransparencyRenderData<'a>,
 }
 
-impl RenderData<'_> {
+impl<'a> RenderData<'a> {
+    /// Wraps a scene pass that the caller began, so a simulation can render outside
+    /// [`Application::render`], for instance into a texture.
+    /// Transparent meshes are recorded into `transparent_encoder`, to be submitted after the
+    /// encoder of `pass`. Composite them with [`PostProcessor::render_transparency`]
+    /// when [`RenderData::transparency_used`] returns true.
+    ///
+    /// [`PostProcessor::render_transparency`]: crate::post_process::PostProcessor::render_transparency
+    pub fn new(
+        pass: wgpu::RenderPass<'static>,
+        camera: &'a Camera,
+        light: &'a DirectionalLight,
+        transparent_encoder: &'a mut wgpu::CommandEncoder,
+        transparency: &'a TransparencyPass,
+        depth_texture: &'a wgpu::TextureView,
+    ) -> Self {
+        Self {
+            pass,
+            camera,
+            light,
+            transparency: TransparencyRenderData::new(
+                transparent_encoder,
+                transparency,
+                depth_texture,
+            ),
+        }
+    }
+
     pub fn transparent_pass(&mut self) -> &mut wgpu::RenderPass<'static> {
         self.transparency.pass()
     }
+
+    pub fn transparency_used(&self) -> bool {
+        self.transparency.used()
+    }
 }
 
-pub(crate) struct TransparencyRenderData<'a> {
+struct TransparencyRenderData<'a> {
     encoder: &'a mut wgpu::CommandEncoder,
     transparency: &'a TransparencyPass,
     depth_texture: &'a wgpu::TextureView,
@@ -35,7 +66,7 @@ pub(crate) struct TransparencyRenderData<'a> {
 }
 
 impl<'a> TransparencyRenderData<'a> {
-    pub(crate) fn new(
+    fn new(
         encoder: &'a mut wgpu::CommandEncoder,
         transparency: &'a TransparencyPass,
         depth_texture: &'a wgpu::TextureView,
@@ -62,7 +93,7 @@ impl<'a> TransparencyRenderData<'a> {
         })
     }
 
-    pub(crate) fn used(&self) -> bool {
+    fn used(&self) -> bool {
         self.pass.is_some()
     }
 }

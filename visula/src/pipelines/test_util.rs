@@ -1,5 +1,4 @@
 use crate::post_process::transparency::TransparencyPass;
-use crate::simulation::TransparencyRenderData;
 use crate::{Camera, DirectionalLight, RenderData, RenderingDescriptor, ShadowRenderData};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -65,16 +64,14 @@ impl TestScene {
                 multiview_mask: None,
             })
             .forget_lifetime();
-        render(&mut RenderData {
+        render(&mut RenderData::new(
             pass,
-            camera: &self.camera,
-            light: &self.light,
-            transparency: TransparencyRenderData::new(
-                &mut transparent_encoder,
-                &transparency,
-                &depth,
-            ),
-        });
+            &self.camera,
+            &self.light,
+            &mut transparent_encoder,
+            &transparency,
+            &depth,
+        ));
         self.queue
             .submit([encoder.finish(), transparent_encoder.finish()]);
     }

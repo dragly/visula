@@ -3,7 +3,7 @@ use crate::camera::Camera;
 use crate::light::DirectionalLight;
 use crate::post_process::PostProcessor;
 use crate::rendering_descriptor::RenderingDescriptor;
-use crate::simulation::{PrepareData, ShadowRenderData, TransparencyRenderData};
+use crate::simulation::{PrepareData, ShadowRenderData};
 use crate::{camera::controller::CameraController, simulation::RenderData};
 use crate::{CameraControllerResponse, Simulation};
 use chrono::{DateTime, Utc};
@@ -528,18 +528,16 @@ impl Application {
             .render_sky(&mut scene_pass, &self.queue, &self.camera);
 
         let transparency_used = {
-            let mut render_data = RenderData {
-                pass: scene_pass,
-                camera: &self.camera,
-                light: &self.light,
-                transparency: TransparencyRenderData::new(
-                    &mut transparent_encoder,
-                    &self.post_processor.transparency,
-                    &self.depth_texture,
-                ),
-            };
+            let mut render_data = RenderData::new(
+                scene_pass,
+                &self.camera,
+                &self.light,
+                &mut transparent_encoder,
+                &self.post_processor.transparency,
+                &self.depth_texture,
+            );
             simulation.render(&mut render_data);
-            render_data.transparency.used()
+            render_data.transparency_used()
         };
 
         let scene = encoder.finish();
