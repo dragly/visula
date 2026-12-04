@@ -106,7 +106,7 @@ impl Simulation {
         )
         .unwrap();
 
-        app.post_processor.config.outline = visula::post_process::config::OutlineConfig {
+        app.view.post_processor.config.outline = visula::post_process::config::OutlineConfig {
             enabled: true,
             color: [0.0, 0.0, 0.0],
             thickness: 6.0,

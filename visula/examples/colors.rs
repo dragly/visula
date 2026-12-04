@@ -31,8 +31,8 @@ impl Simulation {
 
 impl visula::Simulation for Simulation {
     fn update(&mut self, application: &mut visula::Application) {
-        application.post_processor.config.tonemapping = Tonemapping::None;
-        application.post_processor.config.sky.mode = SkyMode::Off;
+        application.view.post_processor.config.tonemapping = Tonemapping::None;
+        application.view.post_processor.config.sky.mode = SkyMode::Off;
     }
 
     fn render(&mut self, data: &mut RenderData) {

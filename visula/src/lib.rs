@@ -55,6 +55,7 @@ pub mod rendering_descriptor;
 pub mod simulation;
 pub mod text;
 pub mod vec_to_buffer;
+pub mod view;
 
 pub use application::{Application, PendingScreenshot};
 pub use camera::controller::{CameraController, CameraControllerResponse, CameraTransform};
@@ -67,6 +68,7 @@ pub use primitives::*;
 pub use rendering_controls::RenderingControls;
 pub use rendering_descriptor::RenderingDescriptor;
 pub use simulation::*;
+pub use view::{Frame, Scene, View, ViewDescriptor};
 
 pub use egui;
 pub use wasm_bindgen;
