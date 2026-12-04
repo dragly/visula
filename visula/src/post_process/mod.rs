@@ -45,6 +45,7 @@ impl PostProcessor {
         camera: &Camera,
         depth_texture_view: &wgpu::TextureView,
         sample_count: u32,
+        config: PostProcessConfig,
     ) -> Self {
         let (hdr_texture, hdr_view) = Self::create_hdr_target(device, width, height);
         let (normal_msaa_texture, normal_msaa_view) =
@@ -58,8 +59,6 @@ impl PostProcessor {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-
-        let config = PostProcessConfig::default();
 
         let ssao = if config.ssao.is_some() {
             Some(SsaoPass::new(
@@ -373,5 +372,60 @@ impl std::fmt::Debug for PostProcessor {
         f.debug_struct("PostProcessor")
             .field("config", &self.config)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use config::{BloomConfig, SsaoConfig};
+
+    fn post_processor(config: PostProcessConfig) -> PostProcessor {
+        let (device, queue) = wgpu::Device::noop(&wgpu::DeviceDescriptor::default());
+        let camera = Camera::new(&device);
+        let depth = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 8,
+                    height: 8,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 4,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        PostProcessor::new(
+            &device,
+            &queue,
+            8,
+            8,
+            wgpu::TextureFormat::Rgba8Unorm,
+            &camera,
+            &depth,
+            4,
+            config,
+        )
+    }
+
+    #[test]
+    fn the_config_given_at_creation_decides_which_passes_exist() {
+        let plain = post_processor(PostProcessConfig::default());
+        assert!(plain.ssao.is_none());
+        assert!(plain.bloom.is_none());
+        assert!(!plain.reads_normals());
+        let full = post_processor(PostProcessConfig {
+            ssao: Some(SsaoConfig::default()),
+            bloom: Some(BloomConfig::default()),
+            ..PostProcessConfig::default()
+        });
+        assert!(full.ssao.is_some());
+        assert!(full.bloom.is_some());
+        assert!(full.reads_normals());
     }
 }

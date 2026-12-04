@@ -1,6 +1,7 @@
 use crate::activation::{self, Activation};
 use crate::camera::Camera;
 use crate::light::DirectionalLight;
+use crate::post_process::config::PostProcessConfig;
 use crate::post_process::PostProcessor;
 use crate::rendering_descriptor::RenderingDescriptor;
 use crate::simulation::{PrepareData, ShadowRenderData, TransparencyRenderData};
@@ -223,6 +224,7 @@ impl Application {
             &camera,
             &depth_texture,
             sample_count,
+            PostProcessConfig::default(),
         );
 
         let egui_ctx = create_egui_context();
