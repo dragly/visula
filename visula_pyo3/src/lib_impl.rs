@@ -998,9 +998,9 @@ fn show(
             py_application_mut.clear_color = wgpu::Color { r, g, b, a: 1.0 };
         }
         if let Some(application) = py_application_mut.application.as_mut() {
-            application.post_processor.config.tonemapping = tonemapping;
+            application.view.post_processor.config.tonemapping = tonemapping;
             if clear_color.is_some() {
-                application.post_processor.config.sky.mode = SkyMode::Off;
+                application.view.post_processor.config.sky.mode = SkyMode::Off;
             }
         }
     }
