@@ -420,27 +420,12 @@ impl CameraController {
 
     pub fn uniforms(&self, width: f32, height: f32) -> CameraUniforms {
         let aspect_ratio = if height > 0.0 { width / height } else { 1.0 };
-        let view_matrix = self.view_matrix();
-        let projection_matrix = self.projection_matrix(aspect_ratio);
-        let model_view_projection_matrix = projection_matrix * view_matrix;
-        let inverse_view_projection_matrix = model_view_projection_matrix.inverse();
-
-        CameraUniforms {
-            view_matrix,
-            model_view_projection_matrix,
-            center: self.current_transform.center,
-            dummy0: 0.0,
-            view_vector: self.current_transform.forward * self.current_transform.distance,
-            dummy1: 0.0,
-            position: self.current_transform.position() - Vec3::ZERO,
-            dummy2: 0.0,
-            up: self.current_transform.up,
-            dummy3: 0.0,
-            inverse_view_projection_matrix,
-            screen_size: [width, height],
-            dummy4: [0.0; 2],
-            projection_matrix,
-            inverse_projection_matrix: projection_matrix.inverse(),
-        }
+        CameraUniforms::look_at(
+            self.position(),
+            self.current_transform.center,
+            self.current_transform.up,
+            self.projection_matrix(aspect_ratio),
+            [width, height],
+        )
     }
 }
