@@ -87,9 +87,16 @@ struct App<F, S> {
     simulation: Option<S>,
     event_loop_proxy: EventLoopProxy<CustomEvent>,
     main_window_id: Option<WindowId>,
+    visibility: Visibility,
     init_simulation: F,
     #[cfg(not(target_arch = "wasm32"))]
     auto_screenshot: Option<AutoScreenshot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Visibility {
+    Visible,
+    Occluded,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -135,6 +142,15 @@ where
         window_id: winit::window::WindowId,
         event: winit::event::WindowEvent,
     ) {
+        if let WindowEvent::Occluded(occluded) = event {
+            if self.main_window_id == Some(window_id) {
+                self.visibility = if occluded {
+                    Visibility::Occluded
+                } else {
+                    Visibility::Visible
+                };
+            }
+        }
         let Some(ref mut application) = self.application else {
             return;
         };
@@ -177,8 +193,12 @@ where
                         return;
                     }
                 }
-                application.window.request_redraw();
+                match self.visibility {
+                    Visibility::Visible => application.window.request_redraw(),
+                    Visibility::Occluded => {}
+                }
             }
+            WindowEvent::Occluded(false) => application.window.request_redraw(),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
                 application.update();
                 application.render(simulation);
@@ -367,6 +387,7 @@ where
         init_simulation: init,
         event_loop_proxy: event_loop.create_proxy(),
         main_window_id: None,
+        visibility: Visibility::Visible,
         #[cfg(not(target_arch = "wasm32"))]
         auto_screenshot: AutoScreenshot::from_env(),
     };
