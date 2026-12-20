@@ -79,6 +79,13 @@ pub struct RunConfig {
     pub canvas_name: String,
     pub click_to_activate: bool,
     pub app_id: Option<String>,
+    pub when_occluded: WhenOccluded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhenOccluded {
+    Pause,
+    KeepRunning,
 }
 
 struct App<F, S> {
@@ -193,9 +200,11 @@ where
                         return;
                     }
                 }
-                match self.visibility {
-                    Visibility::Visible => application.window.request_redraw(),
-                    Visibility::Occluded => {}
+                match (self.config.when_occluded, self.visibility) {
+                    (WhenOccluded::KeepRunning, _) | (WhenOccluded::Pause, Visibility::Visible) => {
+                        application.window.request_redraw()
+                    }
+                    (WhenOccluded::Pause, Visibility::Occluded) => {}
                 }
             }
             WindowEvent::Occluded(false) => application.window.request_redraw(),
@@ -233,6 +242,7 @@ where
             canvas_name: "glcanvas".to_string(),
             click_to_activate: false,
             app_id: None,
+            when_occluded: WhenOccluded::Pause,
         },
         init,
     )
@@ -328,6 +338,7 @@ pub fn create_window(event_loop: &ActiveEventLoop) -> Result<Arc<Window>, error:
             canvas_name: "glcanvas".to_owned(),
             click_to_activate: false,
             app_id: None,
+            when_occluded: WhenOccluded::Pause,
         },
         event_loop,
     )
